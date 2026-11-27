@@ -328,7 +328,7 @@ uint64_t check_partition(spdio_t *io, const char *name, int need_size);
 void get_partition_info(spdio_t *io, const char *name, int need_size);
 uint64_t str_to_size(const char *str);
 uint64_t str_to_size_ubi(const char *str, int *nand_info);
-void get_Da_Info(spdio_t *io);
+int get_Da_Info(spdio_t *io);
 void select_ab(spdio_t *io);
 void dm_disable(spdio_t *io, unsigned step);
 void dm_enable(spdio_t *io, unsigned step);

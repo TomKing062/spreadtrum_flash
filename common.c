@@ -312,7 +312,7 @@ spdio_t *spdio_init(int flags) {
 	io->temp_buf = p + 5;
 	io->untranscode_buf = p; p += 4 + 0x10000 + 4;
 	io->enc_buf = p;
-	io->timeout = 1000;
+	io->timeout = 3000;
 	memset(io->recv_buf, 0, 8);
 	return io;
 }
@@ -2326,7 +2326,8 @@ void load_partitions(spdio_t *io, const char *path, unsigned step, int force_ab)
 	selected_ab = selected_ab_bak;
 }
 
-void get_Da_Info(spdio_t *io) {
+int get_Da_Info(spdio_t *io) {
+	int ret = 1;
 	if (io->raw_len > 6) {
 		if (0x7477656e == *(uint32_t *)(io->raw_buf + 4)) {
 			int len = 8;
@@ -2344,9 +2345,13 @@ void get_Da_Info(spdio_t *io) {
 				len += tmp[1];
 			}
 		}
-		else memcpy(&Da_Info, io->raw_buf + 4, io->raw_len - 6);
+		else {
+			memcpy(&Da_Info, io->raw_buf + 4, io->raw_len - 6);
+			ret = 0;
+		}
 	}
 	DBG_LOG("FDL2: incompatible partition\n");
+	return ret;
 }
 
 int ab_compare_slots(const slot_metadata *a, const slot_metadata *b) {

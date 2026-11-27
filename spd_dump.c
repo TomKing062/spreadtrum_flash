@@ -249,7 +249,7 @@ int main(int argc, char **argv) {
 	char str1[(ARGC_MAX - 1) * ARGV_LEN];
 	char **str2;
 	char *execfile;
-	int bootmode = -1, async = 1;
+	int bootmode = -1, async = 1, pwnexec_ack = 0;
 #if !USE_LIBUSB
 	extern DWORD curPort;
 	DWORD *ports;
@@ -986,9 +986,16 @@ exec_send:
 				ret = recv_msg_timeout(io, 15000);
 				if (!ret) ERR_EXIT("timeout reached\n");
 				ret = recv_type(io);
+				if (pwnexec_ack && ret == BSL_ERROR_CHECKSUM) {
+					pwnexec_ack = 0;
+					ret = recv_msg_timeout(io, 15000);
+					if (!ret) ERR_EXIT("timeout reached\n");
+					ret = recv_type(io);
+				}
+				int da_ver = 1;
 				// Is it always bullshit?
 				if (ret == BSL_REP_INCOMPATIBLE_PARTITION)
-					get_Da_Info(io);
+					da_ver = get_Da_Info(io);
 				else if (ret != BSL_REP_ACK)
 					ERR_EXIT("unexpected response (0x%04x)\n", ret);
 				DBG_LOG("EXEC FDL2\n");
@@ -997,50 +1004,52 @@ exec_send:
 					if (!send_and_check(io)) {
 						io->flags &= ~FLAGS_TRANSCODE;
 						DBG_LOG("DISABLE_TRANSCODE\n");
+						da_ver++;
 					}
 				}
-				g_spl_size = check_partition(io, "splloader", 1);
-				g_rpmb_pagecnt = do_e_rpmb_pagecount(io);
-				if (Da_Info.bSupportRawData) {
-					blk_size = 0xf800;
-					io->ptable = partition_list(io, fn_partlist, &io->part_count);
-					if (fdl2_executed) {
-						Da_Info.bSupportRawData = 0;
-						DBG_LOG("DISABLE_WRITE_RAW_DATA in SPRD4\n");
-					}
-					else {
-						encode_msg_nocpy(io, BSL_CMD_ENABLE_RAW_DATA, 0);
-						if (!send_and_check(io)) DBG_LOG("ENABLE_WRITE_RAW_DATA\n");
-					}
-				}
-				else if (highspeed || Da_Info.dwStorageType == 0x103) {
-					blk_size = 0xf800;
-					io->ptable = partition_list(io, fn_partlist, &io->part_count);
-				}
-				else if (Da_Info.dwStorageType == 0x102) {
-					io->ptable = partition_list(io, fn_partlist, &io->part_count);
-				}
-				else if (Da_Info.dwStorageType == 0x101) DBG_LOG("Storage is nand\n");
-				if (gpt_failed != 1) {
-					if (exec_addr) g_w_force = 1;
-					if (selected_ab == 2) DBG_LOG("Device is using slot b\n");
-					else if (selected_ab == 1) DBG_LOG("Device is using slot a\n");
-					else {
-						DBG_LOG("Device is not using VAB\n");
-						if (Da_Info.bSupportRawData) {
-							DBG_LOG("RAW_DATA level is %u, but DISABLED for stability, you can set it manually\n", (unsigned)Da_Info.bSupportRawData);
+				if (da_ver) {
+					g_spl_size = check_partition(io, "splloader", 1);
+					g_rpmb_pagecnt = do_e_rpmb_pagecount(io);
+					if (Da_Info.bSupportRawData) {
+						blk_size = 0xf800;
+						io->ptable = partition_list(io, fn_partlist, &io->part_count);
+						if (fdl2_executed) {
 							Da_Info.bSupportRawData = 0;
+							DBG_LOG("DISABLE_WRITE_RAW_DATA in SPRD4\n");
+						}
+						else {
+							encode_msg_nocpy(io, BSL_CMD_ENABLE_RAW_DATA, 0);
+							if (!send_and_check(io)) DBG_LOG("ENABLE_WRITE_RAW_DATA\n");
 						}
 					}
+					else if (highspeed || Da_Info.dwStorageType == 0x103) {
+						blk_size = 0xf800;
+						io->ptable = partition_list(io, fn_partlist, &io->part_count);
+					}
+					else if (Da_Info.dwStorageType == 0x102) {
+						io->ptable = partition_list(io, fn_partlist, &io->part_count);
+					}
+					else if (Da_Info.dwStorageType == 0x101) DBG_LOG("Storage is nand\n");
+					if (gpt_failed != 1) {
+						if (exec_addr) g_w_force = 1;
+						if (selected_ab == 2) DBG_LOG("Device is using slot b\n");
+						else if (selected_ab == 1) DBG_LOG("Device is using slot a\n");
+						else {
+							DBG_LOG("Device is not using VAB\n");
+							if (Da_Info.bSupportRawData) {
+								DBG_LOG("RAW_DATA level is %u, but DISABLED for stability, you can set it manually\n", (unsigned)Da_Info.bSupportRawData);
+								Da_Info.bSupportRawData = 0;
+							}
+						}
+					}
+					if (nand_id == DEFAULT_NAND_ID) {
+						nand_info[0] = (uint8_t)pow(2, nand_id & 3); //page size
+						nand_info[1] = 32 / (uint8_t)pow(2, (nand_id >> 2) & 3); //spare area size
+						nand_info[2] = 64 * (uint8_t)pow(2, (nand_id >> 4) & 3); //block size
+					}
+					if (w_force_repart) w_force_self_repair(io);
 				}
-				if (nand_id == DEFAULT_NAND_ID) {
-					nand_info[0] = (uint8_t)pow(2, nand_id & 3); //page size
-					nand_info[1] = 32 / (uint8_t)pow(2, (nand_id >> 2) & 3); //spare area size
-					nand_info[2] = 64 * (uint8_t)pow(2, (nand_id >> 4) & 3); //block size
-				}
-				io->timeout = 3000;
 				fdl2_executed = 1;
-				if (w_force_repart) w_force_self_repair(io);
 			}
 			argc -= 1; argv += 1;
 #if !USE_LIBUSB
@@ -1074,6 +1083,7 @@ exec_send:
 				argc -= consumed; argv += consumed; continue;
 			}
 			if (fdl1_loaded > 0 && hijack_fdl1(io, fn, platform)) {
+				pwnexec_ack = 1;
 				argc -= consumed; argv += consumed;
 				goto exec_send;
 			}
