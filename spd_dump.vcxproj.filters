@@ -27,8 +27,14 @@
     <ClCompile Include="common.c">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="spd_calibration.c">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="spd_calibration.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="spd_cmd.h">
       <Filter>头文件</Filter>
     </ClInclude>

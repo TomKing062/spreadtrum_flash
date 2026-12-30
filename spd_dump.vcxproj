@@ -29,6 +29,7 @@
   <ItemGroup>
     <ClCompile Include="BMPlatform.cpp" />
     <ClCompile Include="common.c" />
+    <ClCompile Include="spd_calibration.c" />
     <ClCompile Include="spd_dump.c" />
     <ClCompile Include="Wrapper.cpp" />
   </ItemGroup>
@@ -39,6 +40,7 @@
     <ClInclude Include="Lib\iconv.h" />
     <ClInclude Include="Lib\libusb-1.0\libusb.h" />
     <ClInclude Include="Lib\libxml\parser.h" />
+    <ClInclude Include="spd_calibration.h" />
     <ClInclude Include="spd_cmd.h" />
     <ClInclude Include="Wrapper.h" />
   </ItemGroup>

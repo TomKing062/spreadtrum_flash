@@ -41,5 +41,5 @@ GITVER.h:
 	echo "#define GIT_VER \"$(shell git rev-list HEAD --count)\"" > GITVER.h
 	echo "#define GIT_SHA1 \"$(shell git rev-parse HEAD)\"" >> GITVER.h
 
-$(APPNAME): $(APPNAME).c common.c
+$(APPNAME): $(APPNAME).c common.c spd_calibration.c
 	$(CC) $(STRIP) $(CFLAGS) $^ $(LIBS) -o $@

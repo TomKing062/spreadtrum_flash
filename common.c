@@ -1,4 +1,5 @@
 #include "common.h"
+#include "spd_calibration.h"
 #include <libxml/parser.h>
 char fn_partlist[80] = { 0 };
 char savepath[ARGV_LEN] = { 0 };
@@ -2913,6 +2914,39 @@ void dis_avb_with_cve(spdio_t *io, unsigned step) {
 	free(fix_fn_sml);
 }
 
+static void nv_cali_apply(uint16_t type, uint16_t version,
+	uint8_t *dst_payload, const uint8_t *old_payload, size_t len,
+	uint8_t *nv_out) {
+	uint32_t ts;
+
+	if (type == SPD_CALI_GSM_ITEM_ID) {
+		if (version == 0xFF0A) {
+			spd_cali_gsm_ver_a_to_a(dst_payload, 0, 0, old_payload, 0, 0);
+			return;
+		}
+		if (version == 0xFF0B) {
+			spd_cali_gsm_ver_b_to_b(dst_payload, 0, 0, old_payload, 0, 0);
+			return;
+		}
+		memcpy(dst_payload, old_payload, len);
+		return;
+	}
+
+	if (version == 3) {
+		spd_cali_xtd_ver3_to3(dst_payload, 0, 0, old_payload, 0, 0);
+		ts = (uint32_t)time(NULL);
+		memcpy(nv_out, &ts, sizeof(ts));
+		return;
+	}
+	if (version == 4) {
+		spd_cali_xtd_ver4_to4(dst_payload, 0, 0, old_payload, 0, 0);
+		ts = (uint32_t)time(NULL);
+		memcpy(nv_out, &ts, sizeof(ts));
+		return;
+	}
+	memcpy(dst_payload, old_payload, len);
+}
+
 void merge_nv(spdio_t *io, const uint8_t *a, size_t a_size, const uint8_t *b, size_t b_size, uint8_t *c, size_t *c_size) {
 	NVEntry *nvid_list_offset = calloc(0x10000, sizeof(NVEntry));
 	if (!nvid_list_offset) ERR_EXIT("malloc failed\n");
@@ -2942,12 +2976,34 @@ void merge_nv(spdio_t *io, const uint8_t *a, size_t a_size, const uint8_t *b, si
 		uint16_t length = *(uint16_t *)(b + pos + 2);
 		if (pos + 4 + length > b_size) break;
 		pos += 4;
-		if (io->nvid_list[type] && nvid_list_offset[type].length) {
-			*(uint16_t *)c_ptr = type;
-			*(uint16_t *)(c_ptr + 2) = nvid_list_offset[type].length;
-			memcpy(c_ptr + 4, a + nvid_list_offset[type].offset, nvid_list_offset[type].length);
-			c_ptr += 4 + nvid_list_offset[type].length;
-			*c_size += 4 + nvid_list_offset[type].length;
+
+		uint16_t olen = (nvid_list_offset[type].length + 3) & 0xFFFFFFFC;
+		uint16_t nlen = (length + 3) & 0xFFFFFFFC;
+		int use_old = io->nvid_list[type] && olen == nlen;
+
+		if (use_old) {
+			if (type == SPD_CALI_GSM_ITEM_ID || type == SPD_CALI_TD_ITEM_ID) {
+				size_t old_off = nvid_list_offset[type].offset;
+				uint16_t old_ver, new_ver;
+				size_t expected;
+
+				memcpy(&old_ver, a + old_off, sizeof(old_ver));
+				memcpy(&new_ver, b + pos, sizeof(new_ver));
+				expected = spd_cali_expected_size(type == SPD_CALI_TD_ITEM_ID, old_ver);
+				if (old_ver == new_ver && (expected == 0 || length == expected)) {
+					memcpy(c_ptr, b + pos - 4, 4 + length);
+					nv_cali_apply(type, old_ver, c_ptr + 4, a + old_off, length, c);
+					c_ptr += 4 + length;
+					*c_size += 4 + length;
+				}
+			}
+			else {
+				*(uint16_t *)c_ptr = type;
+				*(uint16_t *)(c_ptr + 2) = nvid_list_offset[type].length;
+				memcpy(c_ptr + 4, a + nvid_list_offset[type].offset, nvid_list_offset[type].length);
+				c_ptr += 4 + nvid_list_offset[type].length;
+				*c_size += 4 + nvid_list_offset[type].length;
+			}
 		}
 		else {
 			memcpy(c_ptr, b + pos - 4, 4 + length);
